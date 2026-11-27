@@ -1,0 +1,36 @@
+#ifndef __DEBUG_CONSOLE_H
+#define __DEBUG_CONSOLE_H
+
+#include "stm32f4xx.h"
+
+/* Build A：1 = PC9 启动后自动跑四轮点动自检。 */
+#define DEBUG_AUTO_WHEEL_TEST 0
+
+/* Build B：1 = 里程计手推自检模式，不启动路径。 */
+#define DEBUG_ODOM_MODE 0
+
+/* Build C：1 = PC9 自动跑 1 m 四角点位置闭环正方形，Flash 记录。 */
+#define DEBUG_DRIVE_TEST 1
+
+/**
+ * @file debug_console.h
+ * @brief USART1 115200 调试控制台：状态查看、电机使能、单轮点动。
+ */
+
+void DebugConsole_Init(void);
+void DebugConsole_Poll(void);
+
+/**
+ * @brief PC9 启动后执行的自动四轮点动自检。
+ *
+ * 依次对 ID1~ID4 执行 +5 RPM 2 s、-5 RPM 2 s，
+ * 打印每次的 CPOS 前后值和 delta，供填写轮位/符号表。
+ */
+void DebugConsole_AutoWheelTest(void);
+
+/* Build B：里程计手推自检。返回 1 表示清零成功且 odom 服务已启动。 */
+uint8_t DebugConsole_OdomZero(void);
+void DebugConsole_OdomService(void);
+void DebugConsole_OdomStat(void);
+
+#endif

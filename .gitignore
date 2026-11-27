@@ -1,0 +1,28 @@
+# Keil build outputs and generated files
+OBJ/
+*.o
+*.d
+*.crf
+*.axf
+*.hex
+*.map
+*.lnp
+*.sct
+*.dep
+*.build_log.htm
+*.htm
+
+# Logs and captured test data
+*.log
+*.bin
+
+# Local IDE / editor state
+.vscode/
+*.uvguix.*
+*.bak
+*.tmp
+
+# OS metadata
+Thumbs.db
+Desktop.ini
+.DS_Store
