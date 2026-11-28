@@ -15,7 +15,7 @@
 #include "debug_drive.h"
 
 /**
- * @file main.cc
+ * @file main.c
  * @brief 工程主入口：完成初始化、等待启动条件并运行固定周期路径播放。
  */
 
