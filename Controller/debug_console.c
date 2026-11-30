@@ -5,6 +5,7 @@
 #include "path_odometry.h"
 #include "debug_log.h"
 #include "debug_drive.h"
+#include "calib_drive.h"
 #include "path_task_156_123_516_231.h"
 #include "motor_feedback.h"
 #include "Emm_V5.h"
@@ -38,6 +39,7 @@ static void DebugConsole_StopAll(void);
 static void DebugConsole_DoJog(int32_t id, int32_t rpm, int32_t ms);
 static void DebugConsole_JogPoll(void);
 static void DebugConsole_HandleLine(char *line);
+static uint8_t DebugConsole_HandleCalib(char *line);
 static void DebugConsole_Tick(void);
 
 static int32_t DebugConsole_Abs32(int32_t value)
@@ -56,9 +58,16 @@ void DebugConsole_Init(void)
     Serial_DebugPrintf("\r\n[DBG] chassis debug console, USART1 115200 8N1\r\n");
 #if DEBUG_AUTO_WHEEL_TEST
     Serial_DebugPrintf("[DBG] PC9 low -> AUTO wheel ID test (ID1..4 +5/-5 RPM)\r\n");
+#elif DEBUG_CALIB_TEST
+    Serial_DebugPrintf("[DBG] CALIB AUTO: PC9 -> mode=%u distance=%ld speed=%ld turn=%ld\r\n",
+        (unsigned)CALIB_AUTO_TEST_MODE,
+        (long)(int32_t)CALIB_AUTO_DISTANCE_MM,
+        (long)(int32_t)CALIB_AUTO_SPEED_MM_S,
+        (long)(int32_t)CALIB_AUTO_TURN_DEG);
+    Serial_DebugPrintf("[DBG] connect USART1 after run: calib stat / log dump 1\r\n");
 #elif DEBUG_DRIVE_TEST
-    Serial_DebugPrintf("[DBG] DRIVE TEST: PC9 -> 0.1m creep + 1.3m out + 0.85m back @140mm/s\r\n");
-    Serial_DebugPrintf("[DBG] press PC9 again during run to abort\r\n");
+    Serial_DebugPrintf("[DBG] DRIVE TEST: PC9 -> square position loop\r\n");
+    Serial_DebugPrintf("[DBG] calibration: calib fwd|back|left|right|turn ...\r\n");
 #elif DEBUG_ODOM_MODE
     Serial_DebugPrintf("[DBG] ODOM MODE: motors disabled, PC9 or 'odom zero' clears\r\n");
     Serial_DebugPrintf("[DBG] push car by hand, then 'odom stat' or 'stat on'\r\n");
@@ -93,6 +102,8 @@ static void DebugConsole_PrintHelp(void)
     Serial_DebugPrintf("  show cal                    show runtime calibration\r\n");
     Serial_DebugPrintf("  log clear|start|stop|info   flash log control\r\n");
     Serial_DebugPrintf("  log dump [stride]           dump flash log as CSV\r\n");
+    Serial_DebugPrintf("  calib fwd|back|left|right <mm> [speed mm/s]\r\n");
+    Serial_DebugPrintf("  calib turn <deg> | calib stop | calib stat\r\n");
     Serial_DebugPrintf("  during jog: only stop / stat\r\n");
 }
 
@@ -163,6 +174,10 @@ static void DebugConsole_StopAll(void)
 {
     uint8_t id;
 
+    if (CalibDrive_IsActive())
+    {
+        CalibDrive_Abort();
+    }
     if (PathPlayer_IsRunning())
     {
         PathPlayer_Stop();
@@ -473,6 +488,107 @@ void DebugConsole_AutoWheelTest(void)
         (unsigned)s_jog_abort);
 }
 
+static uint8_t DebugConsole_HandleCalib(char *line)
+{
+    long distance_mm;
+    long speed_mm_s;
+    long angle_deg;
+    int parsed;
+
+    if ((strcmp(line, "calib") == 0) || (strcmp(line, "calib help") == 0))
+    {
+        Serial_DebugPrintf("calib fwd|back|left|right <100..3000 mm> [20..200 mm/s]\r\n");
+        Serial_DebugPrintf("calib turn <-360..360 deg>\r\n");
+        Serial_DebugPrintf("calib stop\r\n");
+        Serial_DebugPrintf("calib stat\r\n");
+        return 1U;
+    }
+
+    if (strcmp(line, "calib stat") == 0)
+    {
+        CalibDrive_PrintStatus();
+        return 1U;
+    }
+
+    if (strcmp(line, "calib stop") == 0)
+    {
+        if (CalibDrive_IsActive())
+        {
+            CalibDrive_Abort();
+        }
+        else
+        {
+            Serial_DebugPrintf("CALIB IDLE\r\n");
+        }
+        return 1U;
+    }
+
+    if (strncmp(line, "calib fwd", 9) == 0)
+    {
+        speed_mm_s = 100L;
+        parsed = sscanf(line, "calib fwd %ld %ld", &distance_mm, &speed_mm_s);
+        if (parsed >= 1)
+        {
+            CalibDrive_StartLinear(CALIB_DIR_FORWARD,
+                (float)distance_mm, (float)speed_mm_s);
+        }
+        return 1U;
+    }
+
+    if (strncmp(line, "calib back", 10) == 0)
+    {
+        speed_mm_s = 100L;
+        parsed = sscanf(line, "calib back %ld %ld", &distance_mm, &speed_mm_s);
+        if (parsed >= 1)
+        {
+            CalibDrive_StartLinear(CALIB_DIR_BACKWARD,
+                (float)distance_mm, (float)speed_mm_s);
+        }
+        return 1U;
+    }
+
+    if (strncmp(line, "calib left", 10) == 0)
+    {
+        speed_mm_s = 100L;
+        parsed = sscanf(line, "calib left %ld %ld", &distance_mm, &speed_mm_s);
+        if (parsed >= 1)
+        {
+            CalibDrive_StartLinear(CALIB_DIR_LEFT,
+                (float)distance_mm, (float)speed_mm_s);
+        }
+        return 1U;
+    }
+
+    if (strncmp(line, "calib right", 11) == 0)
+    {
+        speed_mm_s = 100L;
+        parsed = sscanf(line, "calib right %ld %ld", &distance_mm, &speed_mm_s);
+        if (parsed >= 1)
+        {
+            CalibDrive_StartLinear(CALIB_DIR_RIGHT,
+                (float)distance_mm, (float)speed_mm_s);
+        }
+        return 1U;
+    }
+
+    if (strncmp(line, "calib turn", 10) == 0)
+    {
+        parsed = sscanf(line, "calib turn %ld", &angle_deg);
+        if (parsed >= 1)
+        {
+            CalibDrive_StartTurn((float)angle_deg);
+        }
+        return 1U;
+    }
+
+    if (strncmp(line, "calib", 5) == 0)
+    {
+        Serial_DebugPrintf("ERR unknown calib command\r\n");
+        return 1U;
+    }
+
+    return 0U;
+}
 static void DebugConsole_HandleLine(char *line)
 {
     long id;
@@ -482,6 +598,28 @@ static void DebugConsole_HandleLine(char *line)
 
     if (line[0] == '\0')
     {
+        return;
+    }
+
+    if (CalibDrive_IsActive())
+    {
+        if (strcmp(line, "stop") == 0)
+        {
+            CalibDrive_Abort();
+        }
+        else if (strcmp(line, "stat") == 0)
+        {
+            CalibDrive_PrintStatus();
+        }
+        else if (strcmp(line, "yaw") == 0)
+        {
+            Serial_DebugPrintf("YAW100=%ld\r\n",
+                (long)(int32_t)(imu_get_yaw_deg() * 100.0f));
+        }
+        else
+        {
+            Serial_DebugPrintf("CALIB BUSY: stop / stat / yaw only\r\n");
+        }
         return;
     }
 
@@ -499,6 +637,11 @@ static void DebugConsole_HandleLine(char *line)
         {
             Serial_DebugPrintf("DRIVE BUSY: stop / stat only\r\n");
         }
+        return;
+    }
+
+    if (DebugConsole_HandleCalib(line))
+    {
         return;
     }
 

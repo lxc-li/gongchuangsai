@@ -929,6 +929,16 @@
               <FileType>5</FileType>
               <FilePath>..\Controller\debug_drive.h</FilePath>
             </File>
+            <File>
+              <FileName>calib_drive.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Controller\calib_drive.c</FilePath>
+            </File>
+            <File>
+              <FileName>calib_drive.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\Controller\calib_drive.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

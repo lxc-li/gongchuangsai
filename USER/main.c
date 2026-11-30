@@ -13,6 +13,7 @@
 #include "debug_console.h"
 #include "debug_log.h"
 #include "debug_drive.h"
+#include "calib_drive.h"
 
 /**
  * @file main.c
@@ -35,7 +36,7 @@ static void System_ClockAndHardwareInit(void)
     DebugConsole_Init();
 }
 
-#if !DEBUG_ODOM_MODE && !DEBUG_DRIVE_TEST
+#if !DEBUG_ODOM_MODE && !DEBUG_DRIVE_TEST && !DEBUG_CALIB_TEST
 static void WaitForStartSwitch(void)
 {
     /* PC9 输入为高电平时等待；拉低后进入启动流程。 */
@@ -69,7 +70,7 @@ static void WaitForMotorFeedback(void)
 }
 #endif
 
-#if !DEBUG_AUTO_WHEEL_TEST && !DEBUG_ODOM_MODE && !DEBUG_DRIVE_TEST
+#if !DEBUG_AUTO_WHEEL_TEST && !DEBUG_ODOM_MODE && !DEBUG_DRIVE_TEST && !DEBUG_CALIB_TEST
 static void ShowFinishedState(void)
 {
     /* 路径播放结束后保持电机停止，并持续慢闪状态灯。 */
@@ -84,7 +85,7 @@ static void ShowFinishedState(void)
 
 int main(void)
 {
-#if DEBUG_ODOM_MODE || DEBUG_DRIVE_TEST
+#if DEBUG_ODOM_MODE || DEBUG_DRIVE_TEST || DEBUG_CALIB_TEST
     uint8_t prev_switch;
     uint8_t current_switch;
 #endif
@@ -107,6 +108,32 @@ int main(void)
             delay_ms(20);
         }
     }
+#elif DEBUG_CALIB_TEST
+    /* Build D：PC9 启动编译期配置的单步校准测试。 */
+    Chassis_Enable(0U);
+    prev_switch = swith_out();
+    while (1)
+    {
+        DebugConsole_Poll();
+        DebugConsole_OdomService();
+        DebugLog_Service();
+        CalibDrive_Update();
+
+        current_switch = swith_out();
+        if ((prev_switch == 1U) && (current_switch == 0U))
+        {
+            if (CalibDrive_IsActive())
+            {
+                CalibDrive_Abort();
+            }
+            else
+            {
+                CalibDrive_StartAuto();
+            }
+        }
+        prev_switch = current_switch;
+        delay_ms(20);
+    }
 #elif DEBUG_DRIVE_TEST
     /* Build C：PC9 启动 1 m 四角点位置闭环正方形测试，Flash 记录。 */
     Chassis_Enable(0U);
@@ -117,11 +144,16 @@ int main(void)
         DebugConsole_OdomService();
         DebugLog_Service();
         DebugDrive_Update();
+        CalibDrive_Update();
 
         current_switch = swith_out();
         if ((prev_switch == 1U) && (current_switch == 0U))
         {
-            if (DebugDrive_IsActive())
+            if (CalibDrive_IsActive())
+            {
+                CalibDrive_Abort();
+            }
+            else if (DebugDrive_IsActive())
             {
                 DebugDrive_Abort();
             }
