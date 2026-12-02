@@ -20,6 +20,18 @@
  */
 #define PATH_WHEEL_DIAMETER_MM      78.08f
 
+/*
+ * [调试参数] X/Y 里程计比例修正。
+ *
+ * X_SCALE 用于修正左右横移的麦轮滑移；
+ * Y_SCALE 用于在轮径校准之外再做前进/后退比例修正。
+ *
+ * 2026-12-02 左移标定：
+ *   目标 300 mm，里程计 295.1 mm，卷尺实际 291 mm。
+ *   X_SCALE = 291 / 295.1 = 0.9861。
+ */
+#define PATH_ODOM_X_SCALE           0.9861f
+#define PATH_ODOM_Y_SCALE           1.0f
 /* [调试参数] 用于统一 CPOS 回读方向与底盘轮速方向的单轮符号（按 ID1..ID4）。 */
 #define PATH_ODOM_WHEEL1_SIGN      -1.0f
 #define PATH_ODOM_WHEEL2_SIGN       1.0f

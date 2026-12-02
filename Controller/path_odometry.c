@@ -130,8 +130,10 @@ void PathOdometry_Update(
     ds4 = wheel_mm[3]; /* ID4 = 右下 BR = L3 */
 
     /* 四轮全向底盘正运动学：合成车体 X/Y 位移。 */
-    body_dx = (ds1 - ds2 - ds3 + ds4) * 0.25f * g_cal_odom_forward_sign;
-    body_dy = (ds1 + ds2 + ds3 + ds4) * 0.25f * g_cal_odom_forward_sign;
+    body_dx = (ds1 - ds2 - ds3 + ds4) * 0.25f
+            * g_cal_odom_forward_sign * PATH_ODOM_X_SCALE;
+    body_dy = (ds1 + ds2 + ds3 + ds4) * 0.25f
+            * g_cal_odom_forward_sign * PATH_ODOM_Y_SCALE;
     g_dbg_odom_body_dx_mm = body_dx;
     g_dbg_odom_body_dy_mm = body_dy;
 
