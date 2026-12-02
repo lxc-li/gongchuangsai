@@ -80,6 +80,8 @@ void UART5_IRQHandler(void)
         u8 r;
         // 读取接收到的数据
         r = USART_ReceiveData(UART5);
+        /* 同一路 UART5 同时喂给调试控制台行缓冲。 */
+        Serial_DebugFeedByte(r);
         // 如果还未接收完成
         if((USART5_RX_STA & 0x8000) == 0)
         {

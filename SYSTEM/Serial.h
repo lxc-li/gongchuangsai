@@ -26,7 +26,7 @@ void set_Rxstate(uint8_t i);
 void Serial_SendPacket(void);
 uint8_t Serial_GetRxFlag(void);
 
-/* USART1 调试控制台：115200 8N1，行缓冲，供 DebugConsole 使用。 */
+/* UART5 调试控制台：115200 8N1，PC12=TX，PD2=RX，供 DebugConsole 使用。 */
 void Serial_InitDebug(uint32_t baud);
 void Serial_DebugFeedByte(uint8_t byte);
 uint8_t Serial_DebugReadLine(char *line, uint16_t max_len);

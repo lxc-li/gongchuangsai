@@ -55,7 +55,7 @@ void DebugConsole_Init(void)
     s_in_jog = 0U;
     s_jog_abort = 0U;
 
-    Serial_DebugPrintf("\r\n[DBG] chassis debug console, USART1 115200 8N1\r\n");
+    Serial_DebugPrintf("\r\n[DBG] chassis debug console, UART5 115200 8N1 (PC12 TX / PD2 RX)\r\n");
 #if DEBUG_AUTO_WHEEL_TEST
     Serial_DebugPrintf("[DBG] PC9 low -> AUTO wheel ID test (ID1..4 +5/-5 RPM)\r\n");
 #elif DEBUG_CALIB_TEST
@@ -64,7 +64,7 @@ void DebugConsole_Init(void)
         (long)(int32_t)CALIB_AUTO_DISTANCE_MM,
         (long)(int32_t)CALIB_AUTO_SPEED_MM_S,
         (long)(int32_t)CALIB_AUTO_TURN_DEG);
-    Serial_DebugPrintf("[DBG] connect USART1 after run: calib stat / log dump 1\r\n");
+    Serial_DebugPrintf("[DBG] connect UART5 after run: calib stat / log dump 1\r\n");
 #elif DEBUG_DRIVE_TEST
     Serial_DebugPrintf("[DBG] DRIVE TEST: PC9 -> square position loop\r\n");
     Serial_DebugPrintf("[DBG] calibration: calib fwd|back|left|right|turn ...\r\n");

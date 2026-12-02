@@ -30,8 +30,8 @@
  *   3 = 右移
  *   4 = 原地转向
  */
-#define CALIB_AUTO_TEST_MODE       3U
-#define CALIB_AUTO_DISTANCE_MM     380.0f
+#define CALIB_AUTO_TEST_MODE       0U
+#define CALIB_AUTO_DISTANCE_MM     800.0f
 #define CALIB_AUTO_SPEED_MM_S      100.0f
 #define CALIB_AUTO_TURN_DEG        90.0f
 
@@ -80,7 +80,7 @@ void CalibDrive_Abort(void);
 uint8_t CalibDrive_IsActive(void);
 
 /**
- * @brief 通过 USART1 打印当前状态或上一次测试结果。
+ * @brief 通过 UART5 打印当前状态或上一次测试结果。
  */
 void CalibDrive_PrintStatus(void);
 

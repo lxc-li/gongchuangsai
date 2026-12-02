@@ -17,7 +17,7 @@
 
 /**
  * @file debug_console.h
- * @brief USART1 115200 调试控制台：状态查看、电机使能、单轮点动。
+ * @brief UART5 115200 调试控制台：状态查看、电机使能、单轮点动。
  */
 
 void DebugConsole_Init(void);

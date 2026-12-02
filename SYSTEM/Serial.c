@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <string.h>
+#include "usart5.h"
 
 
 uint8_t Serial_TxPacket[9];				//定义发送数据包数组，数据包格式：FF 01 02 03 04 05 06 07 08 09 FE
@@ -83,7 +84,7 @@ void Serial_Init(void)
 
 void Serial_InitDebug(uint32_t baud)
 {
-	Serial_InitPort(baud);
+	uart5_init(baud);
 
 	/* 用 DWT 周期计数器提供毫秒时基，不占用 SysTick/TIM。 */
 	CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -149,8 +150,8 @@ uint8_t Serial_DebugReadLine(char *line, uint16_t max_len)
 
 void Serial_DebugSendByte(uint8_t byte)
 {
-	USART_SendData(USART1, byte);
-	while (USART_GetFlagStatus(USART1, USART_FLAG_TXE) == RESET);
+	USART_SendData(UART5, byte);
+	while (USART_GetFlagStatus(UART5, USART_FLAG_TXE) == RESET);
 }
 
 void Serial_DebugSendString(const char *str)
@@ -275,8 +276,6 @@ void USART1_IRQHandler(void)
 	{
 		uint8_t RxData = USART_ReceiveData(USART1);				//读取数据寄存器，存放在接收的数据变量
 		
-		/* 同一路 USART1 同时喂给调试控制台行缓冲。 */
-		Serial_DebugFeedByte(RxData);
 		
 		/*使用状态机的思路，依次处理数据包的不同部分*/
 		
