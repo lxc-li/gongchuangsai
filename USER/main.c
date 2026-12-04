@@ -17,7 +17,7 @@
 
 /**
  * @file main.c
- * @brief 工程主入口：完成初始化、等待启动条件并运行固定周期路径播放。
+ * @brief 工程主入口：完成初始化、等待启动条件并运行固定周期路径播放。。
  */
 
 /**
@@ -205,7 +205,7 @@ int main(void)
 
     /* 先执行第 0 个路径点，再启动 20 ms 周期调度器。 */
     PathPlayer_Update((float)PATH_POINT_DT_MS / 1000.0f);
-    PathScheduler_Start();//启动定时器7，开启20Ms中断一次
+    PathScheduler_Start(); // 启动定时器7，开启20Ms中断一次
 
     /* 每次 TIM7 节拍执行一次完整控制周期。 */
     while (PathPlayer_IsRunning())
