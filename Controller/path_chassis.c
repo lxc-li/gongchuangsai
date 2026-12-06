@@ -121,3 +121,15 @@ void Chassis_Stop(void)
     Chassis_SetBodyVelocity(0.0f, 0.0f, 0.0f);
     CAN_TxFlush(5U);
 }
+
+void Chassis_EmergencyStop(void)
+{
+    uint8_t address;
+
+    for (address = 1U; address <= 4U; address++)
+    {
+        Emm_V5_Stop_Now(address, false);
+        CAN_TxPoll();
+    }
+    CAN_TxFlush(20U);
+}

@@ -1,5 +1,8 @@
 #include "path_player.h"                    // 引入路径播放器公开接口和调试参数。
 #include "path_task_156_123_516_231.h"      // 引入当前固定路径点数组定义。
+#if PATH_USE_S_TEST
+#include "path_task_s_test.h"               // 引入静态 S 形测试轨迹数组。
+#endif
 #include "path_chassis.h"                   // 引入四轮速度分配和 CAN 下发接口。
 #include "path_odometry.h"                  // 引入轮式里程计更新接口。
 #include "motor_feedback.h"                 // 引入 ZDT 位置反馈请求和解析接口。
@@ -21,6 +24,12 @@
 #define PATH_RAD_TO_DEG (180.0f / PATH_PI)                   // 定义弧度转角度系数。
 #define PATH_DEG_TO_RAD (PATH_PI / 180.0f)                   // 定义角度转弧度系数。
 
+#if PATH_USE_S_TEST
+#define PATH_PLAYBACK_POINT_COUNT PATH_S_POINT_COUNT
+#else
+#define PATH_PLAYBACK_POINT_COUNT PATH_POINT_COUNT
+#endif
+
 /**
  * @brief 单个控制周期的中间数据。
  *
@@ -30,6 +39,7 @@
 typedef struct                                                // 定义单周期控制数据工作区。
 {
     const path_point_t *point;                                // 当前控制周期使用的路径点。
+    path_point_t point_storage;                               // 运行时生成的路径点存储。
     float dt_seconds;                                         // 当前控制周期，单位：秒。
 
     float target_heading_deg;                                 // 展开后的目标航向，单位：度。
@@ -60,6 +70,7 @@ typedef struct                                                // 定义单周期
 } PathPlayerCycle_t;                                          // 单周期控制数据工作区类型名。
 
 static uint8_t s_running = 0U;                                // 路径播放器运行标志。
+static float s_path_point_phase = 0.0f;                       // 路径点推进的分数累积。
 static float s_imu_start_deg = 0.0f;                          // 启动瞬间的 IMU 原始航向基准。
 static float s_initial_map_heading_deg = 0.0f;                // 启动瞬间对应的地图目标航向。
 static float s_path_heading_unwrapped_deg = 0.0f;             // 连续展开后的路径目标航向。
@@ -105,6 +116,15 @@ static float PathPlayer_Wrap180(float angle)                  // 将角度归一
     return angle;                                             // 返回归一化后的角度。
 }
 
+static float PathPlayer_ChassisHeadingForOdometry(float heading_deg)
+{
+#if PATH_CHASSIS_SWAP_XY
+    return PathPlayer_Wrap180(heading_deg - 90.0f);
+#else
+    return heading_deg;
+#endif
+}
+
 /**
  * @brief 将地图坐标系向量转换到当前底盘坐标系。
  *
@@ -133,6 +153,15 @@ static void PathPlayer_ResetControllers(void)                 // 复位所有闭
     PathPiVector_Reset(&s_position_pi);                       // 清空位置 PI 的 X/Y 积分。
 }
 
+static void PathPlayer_LoadPoint(uint16_t index, path_point_t *point)
+{
+#if PATH_USE_S_TEST
+    *point = g_path_task_s_test[index];
+#else
+    *point = g_path_task_156_123_516_231[index];
+#endif
+}
+
 /**
  * @brief 读取当前路径点并展开目标航向。
  */
@@ -141,7 +170,8 @@ static void PathPlayer_ReadPathPoint(PathPlayerCycle_t *cycle) // 读取当前�
     float raw_heading_deg;                                    // 当前路径点的原始目标航向。
     float heading_delta_deg;                                  // 相邻路径点之间的最短航向差。
 
-    cycle->point = &g_path_task_156_123_516_231[g_path_index]; // 指向当前路径点数据。路径点索引号
+    PathPlayer_LoadPoint(g_path_index, &cycle->point_storage);
+    cycle->point = &cycle->point_storage;
 
     raw_heading_deg = ((float)cycle->point->theta_mrad)       // 将路径点航向从 mrad 转为浮点值。
                     * 0.001f                                  // 将 mrad 换算为 rad。
@@ -192,15 +222,21 @@ static void PathPlayer_ParseMotorFeedback(PathPlayerCycle_t *cycle) // 解析四
  */
 static void PathPlayer_UpdateOdometry(PathPlayerCycle_t *cycle) // 更新 X/Y 轮式里程计。
 {
+    float odometry_heading_deg;
+
     if (!cycle->motor_valid)                                  // 没有完整四轮位置时不更新里程计。
     {
         return;                                               // 直接返回，保留上一次有效里程计。
     }
 
+    odometry_heading_deg = PathPlayer_ChassisHeadingForOdometry(
+        cycle->current_heading_deg
+    );
+
     PathOdometry_Update(                                      // 使用四轮位置增量更新里程计。
         cycle->motor_positions,                               // 传入四个电机的当前位置。
         cycle->motor_valid,                                   // 传入位置有效标志。
-        cycle->current_heading_deg                            // 传入当前地图航向。
+        odometry_heading_deg                                  // 传入换轴后的里程计航向。
     );
     PathOdometry_GetPose(                                     // 读取更新后的里程计位姿。
         &cycle->odom_x_mm,                                    // 输出里程计 X 坐标。当前x位置存于odom_x_mm
@@ -312,21 +348,38 @@ static void PathPlayer_ConvertBodyVelocityToChassisRpm(       // 将车体速度
     PathPlayerCycle_t *cycle                                  // 当前控制周期数据。
 )                                                             // 结束 RPM 换算函数参数列表。
 {
+#if PATH_CHASSIS_SWAP_XY
+    cycle->vx_rpm =
+        -cycle->body_vy_mm_s
+        * PATH_LINEAR_RPM_PER_MM_S
+        * PATH_SPEED_SCALE
+        * PATH_BODY_Y_SIGN;
+    cycle->vy_rpm =
+        cycle->body_vx_mm_s
+        * PATH_LINEAR_RPM_PER_MM_S
+        * PATH_SPEED_SCALE
+        * PATH_BODY_X_SIGN;
+#else
     cycle->vx_rpm =                                           // 计算底盘 X 方向 RPM。
         cycle->body_vx_mm_s                                   // 使用车体 X 线速度。
         * PATH_LINEAR_RPM_PER_MM_S                            // 使用线速度到 RPM 的标定系数。
+        * PATH_SPEED_SCALE
         * PATH_BODY_X_SIGN;                                   // 应用 X 方向符号修正。
     cycle->vy_rpm =                                           // 计算底盘 Y 方向 RPM。
         cycle->body_vy_mm_s                                   // 使用车体 Y 线速度。
         * PATH_LINEAR_RPM_PER_MM_S                            // 使用线速度到 RPM 的标定系数。
+        * PATH_SPEED_SCALE
         * PATH_BODY_Y_SIGN;                                   // 应用 Y 方向符号修正。
+#endif
 
     cycle->omega_rpm =                                        // 先计算路径角速度前馈。
         ((float)cycle->point->omega_mrad_s)                   // 读取路径点角速度。
         * 0.001f                                              // 将 mrad/s 换算为 rad/s。
         * PATH_OMEGA_RPM_PER_RAD_S                            // 将角速度换算为差速 RPM。
+        * PATH_SPEED_SCALE
         * PATH_YAW_SIGN;                                      // 应用航向符号修正。
-    cycle->omega_rpm += PATH_YAW_SIGN * cycle->yaw_correction_rpm; // 叠加航向 PID 修正量。
+    cycle->omega_rpm += PATH_YAW_SIGN
+        * cycle->yaw_correction_rpm * PATH_SPEED_SCALE;       // 叠加航向 PID 修正量。
 }
 
 /* 第 8 步：将车体速度分配到四个逻辑轮速。 */
@@ -375,8 +428,13 @@ static void PathPlayer_ExecuteAction(const path_point_t *point) // 处理路径�
  */
 static void PathPlayer_AdvancePoint(void)                     // 前进到下一个路径点。
 {
-    g_path_index++;                                           // 前进到下一个路径点。索引加1
-    if (g_path_index >= PATH_POINT_COUNT)                     // 判断是否已经到达路径末尾。
+    s_path_point_phase += PATH_SPEED_SCALE;
+    while (s_path_point_phase >= 1.0f)
+    {
+        s_path_point_phase -= 1.0f;
+        g_path_index++;
+    }
+    if (g_path_index >= PATH_PLAYBACK_POINT_COUNT)            // 判断是否已经到达路径末尾。
     {
         PathPlayer_Stop();                                    // 到达末尾后停止底盘。
     }
@@ -402,6 +460,7 @@ void PathPlayer_Init(void)                                    // 初始化控制
     );
 
     s_running = 0U;                                           // 初始化时禁止路径播放。
+    s_path_point_phase = 0.0f;
     g_path_index = 0U;                                        // 路径索引从第一个点开始。
     g_odom_x_mm = 0.0f;                                       // 清零调试用里程计 X 坐标。
     g_odom_y_mm = 0.0f;                                       // 清零调试用里程计 Y 坐标。
@@ -418,6 +477,7 @@ void PathPlayer_Init(void)                                    // 初始化控制
  */
 void PathPlayer_Start(void)                                   // 初始化路径起点和控制器基准状态。
 {
+    path_point_t start_point;                                 // 当前路径播放源的起点。
     float start_heading;                                      // 路径起点目标航向，单位：度。
     float initial_odom_x;                                     // 初始化后的里程计 X 坐标。
     float initial_odom_y;                                     // 初始化后的里程计 Y 坐标。
@@ -428,8 +488,9 @@ void PathPlayer_Start(void)                                   // 初始化路径
     imu_scan(s_imu_acc, s_imu_gyro, s_imu_angle);             // 读取启动时的 IMU 姿态。
     g_dbg_imu_yaw_deg = s_imu_angle[2];                       // 发布启动时的 IMU Yaw。
 
+    PathPlayer_LoadPoint(0U, &start_point);
     start_heading =                                           // 计算路径起点的目标航向。
-        ((float)g_path_task_156_123_516_231[0].theta_mrad)    // 读取第一个路径点航向。
+        ((float)start_point.theta_mrad)                       // 读取第一个路径点航向。
         * 0.001f                                              // 将 mrad 换算为 rad。
         * PATH_RAD_TO_DEG;                                    // 将 rad 换算为角度。
 
@@ -444,6 +505,7 @@ void PathPlayer_Start(void)                                   // 初始化路径
     PathPlayer_ResetControllers();                            // 清空 PID/PI 的历史状态。
 
     g_path_index = 0U;                                        // 从第一个路径点重新开始播放。
+    s_path_point_phase = 0.0f;
     g_path_yaw_error_deg = 0.0f;                              // 清零航向误差调试值。
     g_path_vx_cmd = 0.0f;                                     // 清零 X 速度调试值。
     g_path_vy_cmd = 0.0f;                                     // 清零 Y 速度调试值。
@@ -452,9 +514,9 @@ void PathPlayer_Start(void)                                   // 初始化路径
     motor_valid = MotorFeedback_GetPositions(motor_positions); // 读取并复制当前四轮位置。
     PathOdometry_Reset(                                       // 以路径起点初始化里程计。
         motor_positions,                                      // 输入启动时四个电机位置。
-        (float)g_path_task_156_123_516_231[0].x_mm,           // 输入路径起点 X 坐标。
-        (float)g_path_task_156_123_516_231[0].y_mm,           // 输入路径起点 Y 坐标。
-        start_heading,                                        // 输入路径起点航向。
+        (float)start_point.x_mm,                              // 输入路径起点 X 坐标。
+        (float)start_point.y_mm,                              // 输入路径起点 Y 坐标。
+        PathPlayer_ChassisHeadingForOdometry(start_heading),  // 输入换轴后的里程计起点航向。
         motor_valid                                           // 输入位置数据有效标志。
     );
     PathOdometry_GetPose(                                     // 读取初始化后的里程计位姿。
@@ -486,7 +548,7 @@ void PathPlayer_Update(float dt_seconds)                      // 执行一个完
         PathPlayer_Stop();                                    // 立即停止路径和底盘。
         return;                                               // 结束本次控制周期。
     }
-    if (g_path_index >= PATH_POINT_COUNT)                     // 检查是否已经越过最后一个路径点。
+    if (g_path_index >= PATH_PLAYBACK_POINT_COUNT)            // 检查是否已经越过最后一个路径点。
     {
         PathPlayer_Stop();                                    // 越界时主动停止底盘。
         return;                                               // 结束本次控制周期。
@@ -535,9 +597,9 @@ void PathPlayer_Update(float dt_seconds)                      // 执行一个完
 
 void PathPlayer_Stop(void)                                    // 停止路径播放并停车。
 {
-    /* 先停止路径状态，再向四个电机发送零速度。 */
+    /* 先停止路径状态，再向四个电机发送立即停止命令。 */
     s_running = 0U;                                           // 清除路径运行标志。
-    Chassis_Stop();                                           // 向四个电机发送零速度。
+    Chassis_EmergencyStop();                                  // 向四个电机发送立即停止命令。
 }
 
 uint8_t PathPlayer_IsRunning(void)                            // 返回路径播放器运行状态。

@@ -10,7 +10,7 @@
 #define DEBUG_ODOM_MODE 0
 
 /* Build D：1 = PC9 启动编译期参数配置的自动移动校准测试。 */
-#define DEBUG_CALIB_TEST 1
+#define DEBUG_CALIB_TEST 0
 
 /* Build C：1 = PC9 自动跑 1 m 四角点位置闭环正方形，Flash 记录。 */
 #define DEBUG_DRIVE_TEST 0

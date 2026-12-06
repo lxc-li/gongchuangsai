@@ -16,8 +16,8 @@
 #include "calib_drive.h"
 
 /**
- * @file main.c
- * @brief 工程主入口：完成初始化、等待启动条件并运行固定周期路径播放。。
+ * @file main.cc
+ * @brief 工程主入口：完成初始化、等待启动条件并运行固定周期路径播放。
  */
 
 /**
@@ -73,10 +73,19 @@ static void WaitForMotorFeedback(void)
 #if !DEBUG_AUTO_WHEEL_TEST && !DEBUG_ODOM_MODE && !DEBUG_DRIVE_TEST && !DEBUG_CALIB_TEST
 static void ShowFinishedState(void)
 {
-    /* 路径播放结束后保持电机停止，并持续慢闪状态灯。 */
+    uint8_t stop_retry = 0U;
+
+    /* 路径播放结束后持续维护 CAN，并周期性重发立即停止命令。 */
     while (1)
     {
         DebugConsole_Poll();
+        CAN_TxPoll();
+        stop_retry++;
+        if (stop_retry >= 4U)
+        {
+            stop_retry = 0U;
+            Chassis_EmergencyStop();
+        }
         LED_Toggle2();
         delay_ms(250);
     }

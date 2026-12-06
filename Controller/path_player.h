@@ -30,6 +30,10 @@
 #define PATH_BODY_X_SIGN           (1.0f)
 #define PATH_BODY_Y_SIGN           (1.0f)
 
+#define PATH_CHASSIS_SWAP_XY       1
+#define PATH_SPEED_SCALE           (0.5f)
+#define PATH_USE_S_TEST            1
+
 /*
  * [调试参数] 小车初始前向与路径起点切线之间的机械安装偏差，单位：度。
  */

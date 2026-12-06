@@ -39,6 +39,7 @@ void Chassis_ApplyWheelRpm(const int32_t wheel_rpm[PATH_WHEEL_COUNT]);
  */
 void Chassis_SetBodyVelocity(float vx_rpm, float vy_rpm, float omega_rpm);
 void Chassis_Stop(void);
+void Chassis_EmergencyStop(void);
 void Chassis_Enable(uint8_t enable);
 
 #endif

@@ -900,6 +900,16 @@
               <FilePath>..\Controller\path_task_156_123_516_231.h</FilePath>
             </File>
             <File>
+              <FileName>path_task_s_test.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Controller\path_task_s_test.c</FilePath>
+            </File>
+            <File>
+              <FileName>path_task_s_test.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\Controller\path_task_s_test.h</FilePath>
+            </File>
+            <File>
               <FileName>debug_console.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Controller\debug_console.c</FilePath>
