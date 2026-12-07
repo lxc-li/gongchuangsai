@@ -67,10 +67,12 @@ typedef struct                                                // 定义单周期
     float vy_rpm;                                             // 底盘 Y 速度对应的 RPM 指令。
     float omega_rpm;                                          // 底盘角速度对应的差速 RPM 指令。
     int32_t wheel_rpm[PATH_WHEEL_COUNT];                      // 最终发送给四个逻辑轮的速度。
+    float speed_scale;                                        // 当前周期的动态速度比例。
 } PathPlayerCycle_t;                                          // 单周期控制数据工作区类型名。
 
 static uint8_t s_running = 0U;                                // 路径播放器运行标志。
 static float s_path_point_phase = 0.0f;                       // 路径点推进的分数累积。
+static float s_effective_speed_scale = 1.0f;                  // 当前周期的有效速度比例。
 static float s_imu_start_deg = 0.0f;                          // 启动瞬间的 IMU 原始航向基准。
 static float s_initial_map_heading_deg = 0.0f;                // 启动瞬间对应的地图目标航向。
 static float s_path_heading_unwrapped_deg = 0.0f;             // 连续展开后的路径目标航向。
@@ -162,6 +164,72 @@ static void PathPlayer_LoadPoint(uint16_t index, path_point_t *point)
 #endif
 }
 
+static void PathPlayer_ComputeSpeedScale(PathPlayerCycle_t *cycle)
+{
+    uint16_t lookahead_points;
+    uint16_t last_index;
+    uint16_t index;
+    path_point_t lookahead_point;
+    float current_linear_mm_s;
+    float max_linear_mm_s;
+    float max_angular_deg_s;
+    float angular_deg_s;
+    float scale;
+
+    lookahead_points = (uint16_t)(PATH_LOOKAHEAD_MS / 20U);
+    last_index = (g_path_index + lookahead_points < PATH_PLAYBACK_POINT_COUNT)
+        ? (uint16_t)(g_path_index + lookahead_points)
+        : (uint16_t)(PATH_PLAYBACK_POINT_COUNT - 1U);
+
+    current_linear_mm_s = sqrtf(
+        (float)cycle->point->vx_mm_s * (float)cycle->point->vx_mm_s
+        + (float)cycle->point->vy_mm_s * (float)cycle->point->vy_mm_s);
+    max_linear_mm_s = current_linear_mm_s;
+    max_angular_deg_s = fabsf(
+        (float)cycle->point->omega_mrad_s * 0.001f * PATH_RAD_TO_DEG);
+
+    for (index = g_path_index; index <= last_index; index++)
+    {
+        PathPlayer_LoadPoint(index, &lookahead_point);
+        current_linear_mm_s = sqrtf(
+            (float)lookahead_point.vx_mm_s * (float)lookahead_point.vx_mm_s
+            + (float)lookahead_point.vy_mm_s * (float)lookahead_point.vy_mm_s);
+        if (current_linear_mm_s > max_linear_mm_s)
+        {
+            max_linear_mm_s = current_linear_mm_s;
+        }
+        angular_deg_s = fabsf(
+            (float)lookahead_point.omega_mrad_s * 0.001f * PATH_RAD_TO_DEG);
+        if (angular_deg_s > max_angular_deg_s)
+        {
+            max_angular_deg_s = angular_deg_s;
+        }
+        if (index == PATH_PLAYBACK_POINT_COUNT - 1U)
+        {
+            break;
+        }
+    }
+
+    scale = PATH_SPEED_SCALE;
+    if ((max_linear_mm_s > 0.0f)
+        && ((PATH_MAX_LINEAR_MM_S / max_linear_mm_s) < scale))
+    {
+        scale = PATH_MAX_LINEAR_MM_S / max_linear_mm_s;
+    }
+    if ((max_angular_deg_s > 0.0f)
+        && ((PATH_MAX_ANGULAR_DEG_S / max_angular_deg_s) < scale))
+    {
+        scale = PATH_MAX_ANGULAR_DEG_S / max_angular_deg_s;
+    }
+    if (scale < 0.0f)
+    {
+        scale = 0.0f;
+    }
+
+    cycle->speed_scale = scale;
+    s_effective_speed_scale = scale;
+}
+
 /**
  * @brief 读取当前路径点并展开目标航向。
  */
@@ -172,6 +240,7 @@ static void PathPlayer_ReadPathPoint(PathPlayerCycle_t *cycle) // 读取当前�
 
     PathPlayer_LoadPoint(g_path_index, &cycle->point_storage);
     cycle->point = &cycle->point_storage;
+    PathPlayer_ComputeSpeedScale(cycle);
 
     raw_heading_deg = ((float)cycle->point->theta_mrad)       // 将路径点航向从 mrad 转为浮点值。
                     * 0.001f                                  // 将 mrad 换算为 rad。
@@ -352,23 +421,23 @@ static void PathPlayer_ConvertBodyVelocityToChassisRpm(       // 将车体速度
     cycle->vx_rpm =
         -cycle->body_vy_mm_s
         * PATH_LINEAR_RPM_PER_MM_S
-        * PATH_SPEED_SCALE
+        * cycle->speed_scale
         * PATH_BODY_Y_SIGN;
     cycle->vy_rpm =
         cycle->body_vx_mm_s
         * PATH_LINEAR_RPM_PER_MM_S
-        * PATH_SPEED_SCALE
+        * cycle->speed_scale
         * PATH_BODY_X_SIGN;
 #else
     cycle->vx_rpm =                                           // 计算底盘 X 方向 RPM。
         cycle->body_vx_mm_s                                   // 使用车体 X 线速度。
         * PATH_LINEAR_RPM_PER_MM_S                            // 使用线速度到 RPM 的标定系数。
-        * PATH_SPEED_SCALE
+        * cycle->speed_scale
         * PATH_BODY_X_SIGN;                                   // 应用 X 方向符号修正。
     cycle->vy_rpm =                                           // 计算底盘 Y 方向 RPM。
         cycle->body_vy_mm_s                                   // 使用车体 Y 线速度。
         * PATH_LINEAR_RPM_PER_MM_S                            // 使用线速度到 RPM 的标定系数。
-        * PATH_SPEED_SCALE
+        * cycle->speed_scale
         * PATH_BODY_Y_SIGN;                                   // 应用 Y 方向符号修正。
 #endif
 
@@ -376,10 +445,10 @@ static void PathPlayer_ConvertBodyVelocityToChassisRpm(       // 将车体速度
         ((float)cycle->point->omega_mrad_s)                   // 读取路径点角速度。
         * 0.001f                                              // 将 mrad/s 换算为 rad/s。
         * PATH_OMEGA_RPM_PER_RAD_S                            // 将角速度换算为差速 RPM。
-        * PATH_SPEED_SCALE
+        * cycle->speed_scale
         * PATH_YAW_SIGN;                                      // 应用航向符号修正。
     cycle->omega_rpm += PATH_YAW_SIGN
-        * cycle->yaw_correction_rpm * PATH_SPEED_SCALE;       // 叠加航向 PID 修正量。
+        * cycle->yaw_correction_rpm * cycle->speed_scale;     // 叠加航向 PID 修正量。
 }
 
 /* 第 8 步：将车体速度分配到四个逻辑轮速。 */
@@ -428,7 +497,7 @@ static void PathPlayer_ExecuteAction(const path_point_t *point) // 处理路径�
  */
 static void PathPlayer_AdvancePoint(void)                     // 前进到下一个路径点。
 {
-    s_path_point_phase += PATH_SPEED_SCALE;
+    s_path_point_phase += s_effective_speed_scale;
     while (s_path_point_phase >= 1.0f)
     {
         s_path_point_phase -= 1.0f;
@@ -461,6 +530,7 @@ void PathPlayer_Init(void)                                    // 初始化控制
 
     s_running = 0U;                                           // 初始化时禁止路径播放。
     s_path_point_phase = 0.0f;
+    s_effective_speed_scale = PATH_SPEED_SCALE;
     g_path_index = 0U;                                        // 路径索引从第一个点开始。
     g_odom_x_mm = 0.0f;                                       // 清零调试用里程计 X 坐标。
     g_odom_y_mm = 0.0f;                                       // 清零调试用里程计 Y 坐标。
@@ -506,6 +576,7 @@ void PathPlayer_Start(void)                                   // 初始化路径
 
     g_path_index = 0U;                                        // 从第一个路径点重新开始播放。
     s_path_point_phase = 0.0f;
+    s_effective_speed_scale = PATH_SPEED_SCALE;
     g_path_yaw_error_deg = 0.0f;                              // 清零航向误差调试值。
     g_path_vx_cmd = 0.0f;                                     // 清零 X 速度调试值。
     g_path_vy_cmd = 0.0f;                                     // 清零 Y 速度调试值。
