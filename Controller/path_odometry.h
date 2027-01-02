@@ -29,8 +29,13 @@
  * 2026-12-02 左移标定：
  *   目标 300 mm，里程计 295.1 mm，卷尺实际 291 mm。
  *   X_SCALE = 291 / 295.1 = 0.9861。
+ *
+ * 2027-01-02 左/右平移复标：
+ *   目标 1000/2000 mm，实际 990/1980 mm，长距离比例均为 0.99。
+ *   新比例 = 0.9861 * 0.99 = 0.976239，取 0.9762。
+ *   100~600 mm 的差异还包含 CALIB_ARRIVE_MM=5 mm 的到达容差。
  */
-#define PATH_ODOM_X_SCALE           0.9861f
+#define PATH_ODOM_X_SCALE           0.9762f
 #define PATH_ODOM_Y_SCALE           1.0f
 /* [调试参数] 用于统一 CPOS 回读方向与底盘轮速方向的单轮符号（按 ID1..ID4）。 */
 #define PATH_ODOM_WHEEL1_SIGN      -1.0f
