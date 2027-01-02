@@ -1,6 +1,5 @@
 #include "calib_drive.h"
 #include "debug_console.h"
-#include "debug_log.h"
 #include "debug_drive.h"
 #include "path_chassis.h"
 #include "path_player.h"
@@ -66,7 +65,6 @@ static float s_target_y_mm = 0.0f;
 static float s_target_yaw_deg = 0.0f;
 static float s_target_distance_mm = 0.0f;
 static float s_turn_angle_deg = 0.0f;
-static uint8_t s_log_started_by_calib = 0U;
 static PathPiVector_t s_position_pi;
 static PathPid_t s_yaw_pid;
 
@@ -114,19 +112,12 @@ static void CalibDrive_FinishCommon(void)
 {
     CalibDrive_StopMotors();
     Chassis_Enable(0U);
-    if (s_log_started_by_calib && DebugLog_IsRunning())
-    {
-        DebugLog_Stop();
-    }
-    s_log_started_by_calib = 0U;
     s_state = CALIB_STATE_IDLE;
     GPIO_ResetBits(GPIOA, GPIO_Pin_8);
 }
 
 static uint8_t CalibDrive_Prepare(void)
 {
-    uint8_t log_was_running;
-
     if (CalibDrive_IsActive() || DebugDrive_IsActive() || PathPlayer_IsRunning())
     {
         Serial_DebugPrintf("CALIB ERR: another test is running\r\n");
@@ -137,17 +128,6 @@ static uint8_t CalibDrive_Prepare(void)
     {
         Serial_DebugPrintf("CALIB ERR: odom zero / feedback failed\r\n");
         return 0U;
-    }
-
-    log_was_running = DebugLog_IsRunning();
-    if (!log_was_running)
-    {
-        DebugLog_Start();
-        s_log_started_by_calib = DebugLog_IsRunning() ? 1U : 0U;
-    }
-    else
-    {
-        s_log_started_by_calib = 0U;
     }
 
     Chassis_Enable(1U);
@@ -234,9 +214,6 @@ uint8_t CalibDrive_StartLinear(
 uint8_t CalibDrive_StartAuto(void)
 {
     uint8_t started;
-
-    /* 自动测试每次从新的 Flash 日志开始，便于跑完后离线 dump。 */
-    DebugLog_Clear();
 
 #if (CALIB_AUTO_TEST_MODE == 0U)
     started = CalibDrive_StartLinear(CALIB_DIR_FORWARD,

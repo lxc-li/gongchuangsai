@@ -131,7 +131,6 @@ int main(void)
     {
         DebugConsole_Poll();
         DebugConsole_OdomService();
-        DebugLog_Service();
         CalibDrive_Update();
 
         current_switch = swith_out();
