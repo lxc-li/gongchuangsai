@@ -9,11 +9,17 @@
 #include "path_player.h"
 #include "path_scheduler.h"
 #include "motor_feedback.h"
+#if PATH_USE_S_TEST
+#include "path_task_s_test.h"
+#else
 #include "path_task_156_123_516_231.h"
+#endif
 #include "debug_console.h"
 #include "debug_log.h"
 #include "debug_drive.h"
 #include "calib_drive.h"
+#include "spin_test.h"
+#include "straight_test.h"
 
 /**
  * @file main.cc
@@ -36,7 +42,7 @@ static void System_ClockAndHardwareInit(void)
     DebugConsole_Init();
 }
 
-#if !DEBUG_ODOM_MODE && !DEBUG_DRIVE_TEST && !DEBUG_CALIB_TEST
+#if !DEBUG_ODOM_MODE && !DEBUG_DRIVE_TEST && !DEBUG_CALIB_TEST && !DEBUG_SPIN_TEST && !DEBUG_STRAIGHT_TEST
 static void WaitForStartSwitch(void)
 {
     /* PC9 输入为高电平时等待；拉低后进入启动流程。 */
@@ -70,7 +76,7 @@ static void WaitForMotorFeedback(void)
 }
 #endif
 
-#if !DEBUG_AUTO_WHEEL_TEST && !DEBUG_ODOM_MODE && !DEBUG_DRIVE_TEST && !DEBUG_CALIB_TEST
+#if !DEBUG_AUTO_WHEEL_TEST && !DEBUG_ODOM_MODE && !DEBUG_DRIVE_TEST && !DEBUG_CALIB_TEST && !DEBUG_SPIN_TEST && !DEBUG_STRAIGHT_TEST
 static void ShowFinishedState(void)
 {
     uint8_t stop_retry = 0U;
@@ -94,7 +100,7 @@ static void ShowFinishedState(void)
 
 int main(void)
 {
-#if DEBUG_ODOM_MODE || DEBUG_DRIVE_TEST || DEBUG_CALIB_TEST
+#if DEBUG_ODOM_MODE || DEBUG_DRIVE_TEST || DEBUG_CALIB_TEST || DEBUG_SPIN_TEST || DEBUG_STRAIGHT_TEST
     uint8_t prev_switch;
     uint8_t current_switch;
 #endif
@@ -138,6 +144,64 @@ int main(void)
             else
             {
                 CalibDrive_StartAuto();
+            }
+        }
+        prev_switch = current_switch;
+        delay_ms(20);
+    }
+#elif DEBUG_SPIN_TEST
+    /* Build E：PC9 每按一次触发一次快速自转，90° / 180° 交替循环：
+     * 第 1 次 +90° -> 第 2 次 +180° -> 第 3 次 +90°……
+     * 主循环每 20 ms 推进一次状态机；自转进行中再按 PC9 立即中止。 */
+    Chassis_Enable(0U);
+    SpinTest_Init();
+    prev_switch = swith_out();
+    while (1)
+    {
+        DebugConsole_Poll();
+        DebugConsole_OdomService();
+        DebugLog_Service();
+        SpinTest_Update();
+        CAN_TxPoll();
+
+        current_switch = swith_out();
+        if ((prev_switch == 1U) && (current_switch == 0U))
+        {
+            if (SpinTest_IsActive())
+            {
+                SpinTest_Abort();
+            }
+            else
+            {
+                SpinTest_Trigger();
+            }
+        }
+        prev_switch = current_switch;
+        delay_ms(20);
+    }
+#elif DEBUG_STRAIGHT_TEST
+    /* Build F：PC9 每次触发一次直线测试（前进/后退 1000mm 交替），
+     * 用轨迹直线段同样的速度/减速曲线到点停止，测量过冲量。 */
+    Chassis_Enable(0U);
+    StraightTest_Init();
+    prev_switch = swith_out();
+    while (1)
+    {
+        DebugConsole_Poll();
+        DebugLog_Service();
+        StraightTest_Update();
+        CAN_TxPoll();
+
+        current_switch = swith_out();
+        if ((prev_switch == 1U) && (current_switch == 0U))
+        {
+            if (StraightTest_IsActive())
+            {
+                StraightTest_Abort();
+            }
+            else
+            {
+                StraightTest_Trigger();
             }
         }
         prev_switch = current_switch;

@@ -1,7 +1,10 @@
 #include "path_player.h"                    // 引入路径播放器公开接口和调试参数。
-#include "path_task_156_123_516_231.h"      // 引入当前固定路径点数组定义。
 #if PATH_USE_S_TEST
-#include "path_task_s_test.h"               // 引入静态 S 形测试轨迹数组。
+#include "path_task_s_test.h"               // 引入上位机生成的全场测试轨迹。
+#define PATH_PLAYBACK_POINT_COUNT PATH_POINT_COUNT
+#else
+#include "path_task_156_123_516_231.h"      // 引入当前固定路径点数组定义。
+#define PATH_PLAYBACK_POINT_COUNT PATH_POINT_COUNT
 #endif
 #include "path_chassis.h"                   // 引入四轮速度分配和 CAN 下发接口。
 #include "path_odometry.h"                  // 引入轮式里程计更新接口。
@@ -23,12 +26,6 @@
 #define PATH_PI 3.14159265358979323846f                       // 定义单精度圆周率常量。
 #define PATH_RAD_TO_DEG (180.0f / PATH_PI)                   // 定义弧度转角度系数。
 #define PATH_DEG_TO_RAD (PATH_PI / 180.0f)                   // 定义角度转弧度系数。
-
-#if PATH_USE_S_TEST
-#define PATH_PLAYBACK_POINT_COUNT PATH_S_POINT_COUNT
-#else
-#define PATH_PLAYBACK_POINT_COUNT PATH_POINT_COUNT
-#endif
 
 /**
  * @brief 单个控制周期的中间数据。
@@ -84,6 +81,15 @@ static float s_imu_angle[3];                                  // IMU 三轴角�
 /* PID 状态与路径播放状态分开保存，便于独立复位和调参。 */
 static PathPid_t s_yaw_pid;                                   // 航向 PID 控制器运行状态。
 static PathPiVector_t s_position_pi;                          // X/Y 位置 PI 控制器运行状态。
+
+/* 轨迹原地转向闭环状态（按误差刹车曲线）。 */
+static uint8_t s_turn_active = 0U;                            // 1 = 正在进行转向闭环。
+static uint16_t s_turn_end_index = 0U;                        // 旋转块最后一个路径点索引。
+static float s_turn_target_deg = 0.0f;                        // 展开后的转向目标航向 (deg)。
+static float s_turn_target_raw_deg = 0.0f;                    // 转向目标原始路径航向 (deg)。
+static uint32_t s_turn_tick_ms = 0U;                          // 转向已持续毫秒数。
+static uint8_t s_turn_confirm_cnt = 0U;                       // 连续满足到位容差的周期数。
+static uint8_t s_turn_acc_boosted = 0U;                       // 电机加速度档位是否已临时提升。
 
 /* [KEIL WATCH] 以下变量导出到全局，便于在 Keil 中实时观察。 */
 volatile uint16_t g_path_index = 0U;                          // 当前执行的路径点索引。
@@ -509,6 +515,156 @@ static void PathPlayer_AdvancePoint(void)                     // 前进到下一
     }
 }
 
+static float PathPlayer_PointThetaDeg(const path_point_t *point)
+{
+    return ((float)point->theta_mrad) * 0.001f * PATH_RAD_TO_DEG;
+}
+
+static uint8_t PathPlayer_IsRotationPoint(const path_point_t *point)
+{
+    return ((point->vx_mm_s == 0) && (point->vy_mm_s == 0)
+        && (fabsf((float)point->omega_mrad_s) > (float)PATH_TURN_OMEGA_THRESHOLD_MRAD_S)) ? 1U : 0U;
+}
+
+static void PathPlayer_ResetTurnState(void)
+{
+    if (s_turn_acc_boosted)
+    {
+        Chassis_SetAcceleration(PATH_MOTOR_ACC);
+        s_turn_acc_boosted = 0U;
+    }
+    s_turn_active = 0U;
+    s_turn_confirm_cnt = 0U;
+    s_turn_tick_ms = 0U;
+}
+
+/* 发现旋转帧块的第一个点时调用：扫描整个旋转块并得到最终目标航向。 */
+static void PathPlayer_BeginTurn(PathPlayerCycle_t *cycle)
+{
+    path_point_t pt;
+    float prev_theta;
+    float cur_theta;
+    float delta_deg = 0.0f;
+
+    PathPlayer_LoadPoint(g_path_index, &pt);
+    prev_theta = PathPlayer_PointThetaDeg(&pt);
+    s_turn_end_index = g_path_index;
+
+    while ((uint16_t)(s_turn_end_index + 1U) < (uint16_t)PATH_PLAYBACK_POINT_COUNT)
+    {
+        PathPlayer_LoadPoint((uint16_t)(s_turn_end_index + 1U), &pt);
+        if (!PathPlayer_IsRotationPoint(&pt))
+        {
+            break;
+        }
+        s_turn_end_index++;
+        cur_theta = PathPlayer_PointThetaDeg(&pt);
+        delta_deg += PathPlayer_Wrap180(cur_theta - prev_theta);
+        prev_theta = cur_theta;
+    }
+
+    PathPlayer_LoadPoint(s_turn_end_index, &pt);
+    s_turn_target_raw_deg = PathPlayer_PointThetaDeg(&pt);
+    s_turn_target_deg = s_path_heading_unwrapped_deg + delta_deg;
+    s_turn_tick_ms = 0U;
+    s_turn_confirm_cnt = 0U;
+    s_turn_active = 1U;
+    if (!s_turn_acc_boosted)
+    {
+        Chassis_SetAcceleration(PATH_TURN_MOTOR_ACC);
+        s_turn_acc_boosted = 1U;
+    }
+    cycle->target_heading_deg = s_turn_target_deg;
+}
+
+/* 转向到位：恢复加速度档位，并把路径索引跳到旋转块之后继续播放。 */
+static void PathPlayer_FinishTurn(void)
+{
+    if (s_turn_acc_boosted)
+    {
+        Chassis_SetAcceleration(PATH_MOTOR_ACC);
+        s_turn_acc_boosted = 0U;
+    }
+    s_turn_active = 0U;
+    s_turn_confirm_cnt = 0U;
+    s_turn_tick_ms = 0U;
+    s_path_point_phase = 0.0f;
+    s_last_path_heading_raw_deg = s_turn_target_raw_deg;
+    s_path_heading_unwrapped_deg = s_turn_target_deg;
+    PathPid_Reset(&s_yaw_pid);
+    Chassis_SetBodyVelocity(0.0f, 0.0f, 0.0f);
+    if ((uint16_t)(s_turn_end_index + 1U) < (uint16_t)PATH_PLAYBACK_POINT_COUNT)
+    {
+        g_path_index = (uint16_t)(s_turn_end_index + 1U);
+    }
+    else
+    {
+        g_path_index = (uint16_t)PATH_PLAYBACK_POINT_COUNT;
+    }
+}
+
+/* 转向闭环周期：按航向误差刹车曲线 v = sqrt(2*A*|err|) 输出原地角速度。 */
+static void PathPlayer_RunTurn(PathPlayerCycle_t *cycle)
+{
+    float turn_err = cycle->yaw_error_deg;
+    float abs_err = fabsf(turn_err);
+    float omega_rpm = 0.0f;
+    uint8_t finished = 0U;
+
+    PathPlayer_ParseMotorFeedback(cycle);
+    PathPlayer_UpdateOdometry(cycle);
+
+    s_turn_tick_ms += 20U;
+
+    if (abs_err <= PATH_TURN_TOLERANCE_DEG)
+    {
+        s_turn_confirm_cnt++;
+        if (s_turn_confirm_cnt >= PATH_TURN_CONFIRM_TICKS)
+        {
+            finished = 1U;
+        }
+    }
+    else
+    {
+        s_turn_confirm_cnt = 0U;
+        if (s_turn_tick_ms >= PATH_TURN_TIMEOUT_MS)
+        {
+            finished = 1U;
+        }
+        else
+        {
+            omega_rpm = sqrtf(2.0f * PATH_TURN_BRAKE_DEG_S2 * abs_err)
+                / (PATH_RAD_TO_DEG / PATH_OMEGA_RPM_PER_RAD_S);
+            if (omega_rpm > PATH_TURN_MAX_OMEGA_RPM)
+            {
+                omega_rpm = PATH_TURN_MAX_OMEGA_RPM;
+            }
+            if (omega_rpm < PATH_TURN_MIN_OMEGA_RPM)
+            {
+                omega_rpm = PATH_TURN_MIN_OMEGA_RPM;
+            }
+            if (turn_err < 0.0f)
+            {
+                omega_rpm = -omega_rpm;
+            }
+            omega_rpm *= PATH_YAW_SIGN;
+        }
+    }
+
+    if (finished)
+    {
+        PathPlayer_FinishTurn();
+        return;
+    }
+
+    Chassis_SetBodyVelocity(0.0f, 0.0f, omega_rpm);
+    g_path_vx_cmd = 0.0f;
+    g_path_vy_cmd = 0.0f;
+    g_path_omega_cmd = omega_rpm;
+    g_path_yaw_error_deg = turn_err;
+    PathPlayer_RequestNextMotorFeedback();
+}
+
 void PathPlayer_Init(void)                                    // 初始化控制器、反馈和底盘状态。
 {
     /* 初始化航向 PID：输入为角度误差，输出为差速修正 RPM。 */
@@ -529,6 +685,7 @@ void PathPlayer_Init(void)                                    // 初始化控制
     );
 
     s_running = 0U;                                           // 初始化时禁止路径播放。
+    PathPlayer_ResetTurnState();
     s_path_point_phase = 0.0f;
     s_effective_speed_scale = PATH_SPEED_SCALE;
     g_path_index = 0U;                                        // 路径索引从第一个点开始。
@@ -573,6 +730,7 @@ void PathPlayer_Start(void)                                   // 初始化路径
     g_dbg_heading_target_deg = start_heading;                 // 发布启动时的目标航向。
 
     PathPlayer_ResetControllers();                            // 清空 PID/PI 的历史状态。
+    PathPlayer_ResetTurnState();                              // 复位转向闭环状态与加速度档位。
 
     g_path_index = 0U;                                        // 从第一个路径点重新开始播放。
     s_path_point_phase = 0.0f;
@@ -630,8 +788,24 @@ void PathPlayer_Update(float dt_seconds)                      // 执行一个完
     /* 1. 读取当前路径点。 */
     PathPlayer_ReadPathPoint(&cycle);                         // 读取路径并更新目标航向。
 
+    /* 轨迹原地旋转段改为航向闭环（按误差刹车曲线），不再用预排的匀速 omega 帧。 */
+    if ((!s_turn_active) && PathPlayer_IsRotationPoint(cycle.point))
+    {
+        PathPlayer_BeginTurn(&cycle);
+    }
+    if (s_turn_active)
+    {
+        cycle.target_heading_deg = s_turn_target_deg;
+    }
+
     /* 2. 读取 IMU 航向并计算目标航向误差。 */
     PathPlayer_ReadImuHeading(&cycle);                        // 读取 IMU 并计算航向误差。
+
+    if (s_turn_active)
+    {
+        PathPlayer_RunTurn(&cycle);                           // 转向闭环一周期，完成后再继续路径
+        return;
+    }
 
     /* 3. 解析四个 ZDT 电机的位置应答。 */
     PathPlayer_ParseMotorFeedback(&cycle);                    // 解析四轮位置反馈。
@@ -670,6 +844,7 @@ void PathPlayer_Stop(void)                                    // 停止路径播
 {
     /* 先停止路径状态，再向四个电机发送立即停止命令。 */
     s_running = 0U;                                           // 清除路径运行标志。
+    PathPlayer_ResetTurnState();                              // 恢复加速度档位并清除转向状态。
     Chassis_EmergencyStop();                                  // 向四个电机发送立即停止命令。
 }
 

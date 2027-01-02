@@ -15,6 +15,12 @@
 /* Build C：1 = PC9 自动跑 1 m 四角点位置闭环正方形，Flash 记录。 */
 #define DEBUG_DRIVE_TEST 0
 
+/* Build E：1 = PC9 触发/循环快速自转 90° / 180°（诊断跑偏）。 */
+#define DEBUG_SPIN_TEST 0
+
+/* Build F：1 = PC9 触发直线测试（前进/后退 1000mm，轨迹同款速度曲线，测量停止过冲）。 */
+#define DEBUG_STRAIGHT_TEST 0
+
 /**
  * @file debug_console.h
  * @brief UART5 115200 调试控制台：状态查看、电机使能、单轮点动。

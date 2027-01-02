@@ -22,7 +22,7 @@
  * 3 英寸麦克纳姆轮物理周长 239.4 mm，理论 0.2506。
  * 150 mm/s 以上会明显打滑，先按 0.2506 在 100 mm/s 做低速标定。
  */
-#define PATH_LINEAR_RPM_PER_MM_S (0.2506f) // 线速度幅值换算系数
+#define PATH_LINEAR_RPM_PER_MM_S (0.2465f) // 线速度幅值换算系数（按 750mm/s 实测校准）
 #define PATH_OMEGA_RPM_PER_RAD_S (40.0f)   // 角速度幅值换算系数
 #define PATH_YAW_SIGN (1.0f)               //	IMU、地图、底盘旋转方向统一
 
@@ -35,8 +35,8 @@
 #define PATH_USE_S_TEST 1
 
 /* Generic speed planner: look ahead and slow down before turns. */
-#define PATH_MAX_LINEAR_MM_S (120.0f)
-#define PATH_MAX_ANGULAR_DEG_S (60.0f)
+#define PATH_MAX_LINEAR_MM_S (950.0f)
+#define PATH_MAX_ANGULAR_DEG_S (200.0f)
 #define PATH_LOOKAHEAD_MS 1000U
 
 /*
@@ -45,9 +45,9 @@
 #define PATH_START_ORIENTATION_OFFSET_DEG (0.0f)
 
 /* [调试参数] 航向 PID 增益，修正输出单位为电机 RPM。 */
-#define PATH_YAW_KP (1.20f)
-#define PATH_YAW_KI (0.02f)
-#define PATH_YAW_KD (0.10f)
+#define PATH_YAW_KP (0.90f)
+#define PATH_YAW_KI (0.05f)
+#define PATH_YAW_KD (0.00f)
 
 /* [调试参数] 航向 PID 的积分限幅和输出限幅。 */
 #define PATH_YAW_I_LIMIT (35.0f)          // 积分限幅
@@ -63,6 +63,17 @@
 #define PATH_POS_KI (0.08f)
 #define PATH_POS_I_LIMIT_MM_S (80.0f)
 #define PATH_POS_CORRECTION_LIMIT_MM_S (250.0f)
+
+/* ===== 轨迹直角转向闭环（按误差刹车曲线）：识别轨迹中的原地旋转段（vx=vy=0 且 omega≠0），
+ * 改为用 IMU 航向误差闭环控制，v = sqrt(2*A*|err|)，像自转测试那样又快又稳 ===== */
+#define PATH_TURN_BRAKE_DEG_S2     120.0f  /* 规划制动减速度 (deg/s^2) */
+#define PATH_TURN_MAX_OMEGA_RPM    130.0f  /* 转向最大差速 RPM */
+#define PATH_TURN_MIN_OMEGA_RPM    8.0f    /* 转向最小差速 RPM（防低速堵转） */
+#define PATH_TURN_TOLERANCE_DEG    0.8f    /* 转向到位角度容差 */
+#define PATH_TURN_CONFIRM_TICKS    3U      /* 连续满足容差的周期数（60ms） */
+#define PATH_TURN_TIMEOUT_MS       8000U   /* 单次转向超时保护 */
+#define PATH_TURN_MOTOR_ACC        200U    /* 转向期间电机加速度档位（结束后恢复 PATH_MOTOR_ACC） */
+#define PATH_TURN_OMEGA_THRESHOLD_MRAD_S 100 /* 判定旋转帧的 |omega| 阈值 (mrad/s) */
 
 /* [KEIL WATCH] 导出到全局的实时调试变量。 */
 extern volatile uint16_t g_path_index;

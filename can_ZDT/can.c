@@ -206,6 +206,15 @@ void CAN_ResetRxQueue(void)
     __enable_irq();
 }
 
+void CAN_ResetTxQueue(void)
+{
+    /* 丢弃尚未发出的旧帧（如过期的速度指令），供紧急停车使用。 */
+    uint32_t primask = CAN_TxEnterCritical();
+    s_tx_read = 0;
+    s_tx_write = 0;
+    CAN_TxExitCritical(primask);
+}
+
 uint8_t CAN_TryReceiveFrame(CAN_RxFrame_t *frame)
 {
     uint8_t available = 0;

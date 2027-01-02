@@ -8,6 +8,14 @@
  * @brief 四轮底盘逆运动学和 ZDT 电机速度输出。
  */
 
+/* 运行时可调的电机加速度档位（自转测试可临时提高，默认 PATH_MOTOR_ACC）。 */
+static uint8_t s_motor_acc = PATH_MOTOR_ACC;
+
+void Chassis_SetAcceleration(uint8_t acc)
+{
+    s_motor_acc = acc;
+}
+
 /**
  * @brief 对单个轮速执行最大 RPM 限幅。
  */
@@ -43,7 +51,7 @@ static void Chassis_ApplyMotor(uint8_t address, uint8_t reverse, int32_t speed)
         direction = reverse ? 0 : 1;
         magnitude = (uint16_t)(-speed);
     }
-    Emm_V5_Vel_Control(address, direction, magnitude, PATH_MOTOR_ACC, false);//电机地址 方向 速度 加速度 多机同步标志
+    Emm_V5_Vel_Control(address, direction, magnitude, s_motor_acc, false);//电机地址 方向 速度 加速度 多机同步标志
 }
 
 void Chassis_Enable(uint8_t enable)
@@ -126,6 +134,8 @@ void Chassis_EmergencyStop(void)
 {
     uint8_t address;
 
+    /* 丢弃队列里积压的旧速度帧，避免停止帧被拒绝或旧速度被延迟发出。 */
+    CAN_ResetTxQueue();
     for (address = 1U; address <= 4U; address++)
     {
         Emm_V5_Stop_Now(address, false);

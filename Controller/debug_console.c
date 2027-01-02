@@ -6,9 +6,10 @@
 #include "debug_log.h"
 #include "debug_drive.h"
 #include "calib_drive.h"
-#include "path_task_156_123_516_231.h"
 #if PATH_USE_S_TEST
 #include "path_task_s_test.h"
+#else
+#include "path_task_156_123_516_231.h"
 #endif
 #include "motor_feedback.h"
 #include "Emm_V5.h"
@@ -60,9 +61,9 @@ void DebugConsole_Init(void)
 
     Serial_DebugPrintf("\r\n[DBG] chassis debug console, UART5 115200 8N1 (PC12 TX / PD2 RX)\r\n");
 #if PATH_USE_S_TEST
-    Serial_DebugPrintf("[DBG] PATH TEST: S FILE = SQUARE, points=%u time=%lu ms\r\n",
-        (unsigned)PATH_S_POINT_COUNT,
-        (unsigned long)PATH_S_TOTAL_TIME_MS);
+    Serial_DebugPrintf("[DBG] PATH TEST: generated full-map square, points=%u time=%lu ms\r\n",
+        (unsigned)PATH_POINT_COUNT,
+        (unsigned long)PATH_TOTAL_TIME_MS);
 #endif
 #if DEBUG_AUTO_WHEEL_TEST
     Serial_DebugPrintf("[DBG] PC9 low -> AUTO wheel ID test (ID1..4 +5/-5 RPM)\r\n");
@@ -145,11 +146,7 @@ static void DebugConsole_PrintStat(void)
     vx10 = (int32_t)(g_path_vx_cmd * 10.0f);
     vy10 = (int32_t)(g_path_vy_cmd * 10.0f);
     w10 = (int32_t)(g_path_omega_cmd * 10.0f);
-#if PATH_USE_S_TEST
-    path_ms = (uint32_t)g_path_index * (uint32_t)PATH_S_POINT_DT_MS;
-#else
     path_ms = (uint32_t)g_path_index * (uint32_t)PATH_POINT_DT_MS;
-#endif
 
     Serial_DebugPrintf("IDX=%u T=%lu RUN=%u ODOM=%ld,%ld ERR=%ld YAW100=%ld CUR10=%ld TGT10=%ld YERR10=%ld\r\n",
         (unsigned)g_path_index,

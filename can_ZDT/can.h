@@ -47,6 +47,11 @@ uint8_t can_GetRxFlag(void);
 void CAN_ResetRxQueue(void);
 
 /**
+ * @brief 清空软件发送队列（丢弃尚未发出的旧帧）。
+ */
+void CAN_ResetTxQueue(void);
+
+/**
  * @brief 从软件接收队列取出一帧。
  * @return 成功取出返回 1，队列为空返回 0。
  */
